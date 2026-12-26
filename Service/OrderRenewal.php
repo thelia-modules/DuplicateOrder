@@ -4,6 +4,7 @@ namespace DuplicateOrder\Service;
 
 use DuplicateOrder\DuplicateOrder;
 use DuplicateOrder\Event\DuplicateOrderEvent;
+use DuplicateOrder\Event\RenewableProductEvent;
 use DuplicateOrder\Event\RenewedQuantityEvent;
 use Propel\Runtime\Propel;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -178,19 +179,26 @@ class OrderRenewal
 
     /**
      * The product and the sale element the order line is put back with: its own sale element, or
-     * one of the same reference on the same product, the product still visible. The rules of the
-     * shop on the catalogue are the cart's to apply, on the addition.
+     * one of the same reference on the same product, the product visible unless a listener of
+     * RenewableProductEvent answers otherwise. The rules of the shop on the catalogue are the
+     * cart's to apply, on the addition.
      *
      * @return array{productId: int, saleElementsId: int, saleElements: ProductSaleElements}|null null when no longer sold
      */
     private function stillSold(OrderProduct $orderProduct): ?array
     {
         $product = ProductQuery::create()
-            ->filterByVisible(1)
             ->filterByRef($orderProduct->getProductRef())
             ->findOne();
 
         if (null === $product) {
+            return null;
+        }
+
+        $renewable = new RenewableProductEvent($product);
+        $this->dispatcher->dispatch($renewable, RenewableProductEvent::NAME);
+
+        if (!$renewable->isRenewable()) {
             return null;
         }
 
